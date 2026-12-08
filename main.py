@@ -109,6 +109,11 @@ def write_entry(sentence: str, path: str) -> bytes:
     decoded = round_trip.decode("utf-8")
     if decoded != sentence:
         raise IOError("read-back mismatch: decoded text differs")
+    # Re-run the gate over the text as read back from disk, so a file
+    # that was somehow altered between write and read still fails loudly.
+    recheck = check_sentence(decoded)
+    if not recheck.ok:
+        raise ValueError(f"read-back failed the gate: {recheck.reason}")
     return payload
 
 
@@ -134,6 +139,18 @@ def self_test() -> int:
         ("What a day!", True),
         ("Really?", True),
     ]
+    # Round trip: the chosen sentence must survive write_entry to a
+    # scratch directory and come back byte-identical and still on-gate.
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as scratch:
+        trial = os.path.join(scratch, OUTPUT_NAME)
+        written = write_entry(SENTENCE, trial)
+        if open(trial, "rb").read() != written:
+            print("[FAIL] round trip bytes differ")
+            failures += 1
+        else:
+            print("[ok ] round trip byte-identical")
     failures = 0
     for text, expected in cases:
         got = check_sentence(text).ok
